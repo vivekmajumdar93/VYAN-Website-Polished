@@ -13,9 +13,28 @@ export interface VersionEntry {
   pages: string[]      // which pages / systems were touched
 }
 
-export const CURRENT_VERSION = '9.5'
+export const CURRENT_VERSION = '9.6'
 
 export const SITE_VERSIONS: VersionEntry[] = [
+  {
+    version: '9.6',
+    date: '2026-12-07',
+    title: 'Medhā — Settings, Memory & Privacy',
+    summary: 'The Medhā settings dropdown is now a full VYAN-branded panel with personal instructions, memory, past-chat search, incognito, cognition controls and data export/delete. All data stays on-device.',
+    changes: [
+      'Feature: Settings panel with four tabs — Your Medhā, Memory, Chats, Privacy — replacing the two-button dropdown',
+      'Feature: Personal instructions (600 chars), default faculty, depth (Swift/Balanced/Deep/Max) and response length — sent to the model as prompt directives; depth also sets max tokens and temperature via /api/medha',
+      'Feature: Memory — saves durable facts you state (name, role, projects, preferences, “remember that…”), with a sensitive-topics gate (off by default); credentials, emails and long numbers are never stored; add, edit, delete and reset in the panel',
+      'Feature: Search & reference past chats — relevant earlier conversations are added as context; searchable chat list with open, new and delete',
+      'Feature: Incognito and per-chat memory toggles — incognito chats are not saved and use no memory or past chats',
+      'Feature: Read responses aloud, prompt suggestions per faculty, void text size, voice-input availability note',
+      'Feature: Privacy tab — consent review, export all data as JSON, clear conversation, delete all data',
+      'Change: /api/medha accepts clamped maxTokens/temperature and a 3600-char system prompt (was 1800) so personalization is not cut off',
+      'Change: Clear Conversation now also deletes the saved copy of that chat',
+    ],
+    gitHash: '0bcac7f',
+    pages: ['Medhā', '/api/medha'],
+  },
   {
     version: '9.5',
     date: '2026-11-13',
