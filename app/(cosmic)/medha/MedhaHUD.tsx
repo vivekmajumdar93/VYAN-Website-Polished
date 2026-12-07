@@ -10,10 +10,17 @@ import { COGNITIVE_MODES, CognitiveModeKey, getMode } from '@/lib/medha/cognitiv
 import { chatStream, type ChatMessage } from '@/lib/medha/MedhaClient';
 import { renderMarkdown, isForbiddenQuery, SANDHI_REDIRECT_MARKDOWN } from '@/lib/medha/markdown';
 import {
-  getChat, upsertChat, getCurrentChatId, setCurrentChatId, newChatId,
+  getChat, upsertChat, deleteChat, getCurrentChatId, setCurrentChatId, newChatId,
   type StoredMsg,
 } from '@/lib/medha/storage';
 import { incrementQuota, quotaRemaining } from '@/lib/quota/quota';
+import {
+  DEFAULT_SETTINGS, DEPTH_OPTIONS, SUGGESTIONS,
+  loadSettings, saveSettings, loadMemory, addMemories, extractMemories, searchChats,
+  buildPersonalization, deleteAllData,
+  type MedhaSettings, type MemoryEntry,
+} from '@/lib/medha/settings';
+import MedhaSettingsPanel from './MedhaSettings';
 import MedhaConsentSlab, {
   hasLocalConsent, hasLocalDenial, clearLocalConsent,
   type ConsentSnapshot,
@@ -436,9 +443,11 @@ interface InputBarProps {
   modeKey: CognitiveModeKey;
   onModeChange: (k: CognitiveModeKey) => void;
   quotaLeft: number;
+  suggestions?: string[];
+  onPickSuggestion?: (text: string) => void;
 }
 
-function InputBar({ value, onChange, onSubmit, disabled, modeKey, onModeChange, quotaLeft }: InputBarProps) {
+function InputBar({ value, onChange, onSubmit, disabled, modeKey, onModeChange, quotaLeft, suggestions, onPickSuggestion }: InputBarProps) {
   const [r1, g1, b1] = MC[modeKey];
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef<any>(null);
@@ -475,6 +484,24 @@ function InputBar({ value, onChange, onSubmit, disabled, modeKey, onModeChange, 
       padding: '10px 14px 14px',
       background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0) 100%)',
     }}>
+      {/* Prompt suggestions */}
+      {suggestions && suggestions.length > 0 && (
+        <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 8, paddingBottom: 2, scrollbarWidth: 'none' }}>
+          {suggestions.map(sg => (
+            <button
+              key={sg}
+              onClick={() => onPickSuggestion?.(sg)}
+              style={{
+                flexShrink: 0, padding: '5px 12px', borderRadius: 16, cursor: 'pointer',
+                border: `1px solid ${rgba(r1,g1,b1,0.28)}`, background: 'rgba(0,0,0,0.38)',
+                color: rgba(r1,g1,b1,0.85), fontSize: 10.5, letterSpacing: '0.04em',
+                fontFamily: 'var(--font-vyan)', whiteSpace: 'nowrap',
+              }}
+            >{sg}</button>
+          ))}
+        </div>
+      )}
+
       {/* Animated mode pills */}
       <div style={{
         display: 'flex', gap: 5, justifyContent: 'center',
@@ -707,6 +734,12 @@ export default function MedhaHUD() {
   const [quotaLeft, setQuota]     = useState(99);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [modeFlash, setModeFlash]     = useState(0);
+  const [settings, setSettings]       = useState<MedhaSettings>(DEFAULT_SETTINGS);
+  const [memory, setMemory]           = useState<MemoryEntry[]>([]);
+  const [incognito, setIncognito]     = useState(false);
+  const [useMemory, setUseMemory]     = useState(true);
+  const [toast, setToast]             = useState('');
+  const [voiceSupported, setVoiceSupported] = useState(false);
 
   const abortRef        = useRef<AbortController | null>(null);
   const chatBotRef      = useRef<HTMLDivElement>(null);
@@ -717,10 +750,16 @@ export default function MedhaHUD() {
   const chatIdRef    = useRef(chatId);
   const messagesRef  = useRef(messages);
   const guestModeRef = useRef(guestMode);
+  const settingsRef  = useRef(settings);
+  const incognitoRef = useRef(incognito);
+  const useMemoryRef = useRef(useMemory);
   phaseRef.current     = phase;
   chatIdRef.current    = chatId;
   messagesRef.current  = messages;
   guestModeRef.current = guestMode;
+  settingsRef.current  = settings;
+  incognitoRef.current = incognito;
+  useMemoryRef.current = useMemory;
 
   // ── GSAP: initialize centering once the active UI actually mounts ─────────
   useEffect(() => {
@@ -871,6 +910,116 @@ export default function MedhaHUD() {
     setTimeout(() => setModeFlash(0), 500);
   }, []);
 
+  // ── Settings, memory & chat management ─────────────────────────────────────
+  const toastTimer = useRef<any>(null);
+  const flashToast = useCallback((t: string) => {
+    setToast(t);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 2400);
+  }, []);
+
+  useEffect(() => {
+    const s0 = loadSettings();
+    settingsRef.current = s0;
+    setSettings(s0);
+    setMemory(loadMemory());
+    if (s0.defaultFaculty) setMode(s0.defaultFaculty);
+    setVoiceSupported(typeof window !== 'undefined' && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition));
+    return () => { try { window.speechSynthesis?.cancel(); } catch {} clearTimeout(toastTimer.current); };
+  }, []);
+
+  const updateSettings = useCallback((patch: Partial<MedhaSettings>) => {
+    const next = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
+    setSettings(next);
+    saveSettings(next);
+    if (patch.readAloud === false) { try { window.speechSynthesis?.cancel(); } catch {} }
+    if (patch.defaultFaculty) switchMode(patch.defaultFaculty);
+  }, [switchMode]);
+
+  const speak = useCallback((md: string) => {
+    if (!settingsRef.current.readAloud || typeof window === 'undefined') return;
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    const text = md.replace(/```[\s\S]*?```/g, ' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[*_`#>~|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+    if (!text) return;
+    synth.cancel();
+    synth.speak(new SpeechSynthesisUtterance(text));
+  }, []);
+
+  const showInVoid = useCallback((text: string) => {
+    setGsapResponseText(renderMarkdown(text));
+    const q = queryGSAPRef.current;
+    const r = responseGSAPRef.current;
+    if (q) { gsap.killTweensOf(q); gsap.set(q, { opacity: 0 }); }
+    if (r) { gsap.killTweensOf(r); gsap.fromTo(r, { opacity: 0, z: 0, scale: 1, filter: 'blur(0px)' }, { opacity: 0.82, duration: 1.2, ease: 'power1.out' }); }
+  }, []);
+
+  const onNewChat = useCallback((persist = true) => {
+    abortRef.current?.abort();
+    try { window.speechSynthesis?.cancel(); } catch {}
+    const id = newChatId();
+    const text = buildGreeting(guestModeRef.current);
+    const greeting: StoredMsg = { id: uid(), role: 'assistant', content: text, mode, ts: Date.now() };
+    setChatId(id); chatIdRef.current = id;
+    setMessages([greeting]); messagesRef.current = [greeting];
+    setFreshIdx(-1); setStream(''); setPhase('idle'); setInput('');
+    if (!guestModeRef.current && persist) {
+      setCurrentChatId(id);
+      if (!incognitoRef.current) {
+        upsertChat({ id, title: 'New conversation', messages: [greeting], lastInteractionAt: Date.now(), createdAt: Date.now() });
+      }
+    }
+    showInVoid(text);
+    setSettingsOpen(false);
+  }, [mode, showInVoid]);
+
+  const onOpenChat = useCallback((id: string) => {
+    const stored = getChat(id);
+    if (!stored) return;
+    abortRef.current?.abort();
+    try { window.speechSynthesis?.cancel(); } catch {}
+    setChatId(id); chatIdRef.current = id;
+    if (!guestModeRef.current) setCurrentChatId(id);
+    setMessages(stored.messages); messagesRef.current = stored.messages;
+    setFreshIdx(-1); setStream(''); setPhase('idle');
+    setIncognito(false);
+    const last = [...stored.messages].reverse().find(m => m.role === 'assistant')?.content || '';
+    if (last) showInVoid(last);
+    setSettingsOpen(false);
+  }, [showInVoid]);
+
+  const onClearConversation = useCallback(() => {
+    deleteChat(chatIdRef.current);
+    onNewChat(true);
+    flashToast('Conversation cleared');
+  }, [onNewChat, flashToast]);
+
+  const onManageConsent = useCallback(() => {
+    clearLocalConsent();
+    setGuestMode(false);
+    setGatePhase('consent');
+    setMessages([]);
+    setSettingsOpen(false);
+  }, []);
+
+  const onDeleteAll = useCallback(() => {
+    deleteAllData();
+    settingsRef.current = { ...DEFAULT_SETTINGS };
+    setSettings({ ...DEFAULT_SETTINGS });
+    setMemory([]);
+    setIncognito(false);
+    setUseMemory(true);
+    onNewChat(false);
+    flashToast('All Medhā data deleted from this device');
+  }, [onNewChat, flashToast]);
+
+  const onIncognito = useCallback((v: boolean) => {
+    setIncognito(v);
+    flashToast(v ? 'Incognito on — nothing from here is saved' : 'Incognito off');
+  }, [flashToast]);
+
   const submit = useCallback(async () => {
     const text = input.trim();
     if (!text || phaseRef.current !== 'idle') return;
@@ -883,6 +1032,7 @@ export default function MedhaHUD() {
       return;
     }
 
+    try { window.speechSynthesis?.cancel(); } catch {}
     let deltaY = -300;
     if (portalRef.current) {
       const pr = portalRef.current.getBoundingClientRect();
@@ -906,6 +1056,20 @@ export default function MedhaHUD() {
       const ctrl = new AbortController();
       abortRef.current = ctrl;
 
+      const st = settingsRef.current;
+      const priv = guestModeRef.current || incognitoRef.current;
+      const memOn = !priv && st.memoryEnabled && useMemoryRef.current;
+      if (memOn) {
+        const facts = extractMemories(text, st.includeSensitive);
+        if (facts.length) { addMemories(facts, 'auto'); setMemory(loadMemory()); flashToast('Medhā will remember that'); }
+      }
+      const extraSystem = buildPersonalization({
+        settings: st,
+        memory: memOn ? loadMemory() : [],
+        pastChats: !priv && st.searchPastChats ? searchChats(text, chatIdRef.current, 3, 2) : [],
+      });
+      const depth = DEPTH_OPTIONS[st.depth];
+
       const history: ChatMessage[] = [
         ...messagesRef.current.map(m => ({ role: m.role as 'user' | 'assistant', content: m.content })),
         { role: 'user', content: text },
@@ -922,7 +1086,7 @@ export default function MedhaHUD() {
           setMessages(prev => {
             const next = [...prev, assistantMsg];
             setFreshIdx(next.length - 1);
-            if (!guestModeRef.current) {
+            if (!guestModeRef.current && !incognitoRef.current) {
               upsertChat({ id: chatIdRef.current, title: text.slice(0, 55), messages: next, lastInteractionAt: Date.now(), createdAt: Date.now() });
             }
             return next;
@@ -930,16 +1094,18 @@ export default function MedhaHUD() {
           setStream('');
           setPhase('responding');
           setTimeout(() => setPhase('idle'), 600);
+          speak(finalText);
         },
         onError: (err) => {
+          if (ctrl.signal.aborted) return;
           setError(err.message);
           setStream('');
           setPhase('error');
           setTimeout(() => { setError(''); setPhase('idle'); }, 4000);
         },
-      }, ctrl.signal);
+      }, ctrl.signal, { extraSystem, maxTokens: depth.maxTokens, temperature: depth.temperature });
     }, 650);
-  }, [input, mode, messages, chatId, quotaLeft]);
+  }, [input, mode, messages, chatId, quotaLeft, flashToast, speak]);
 
   const goBack = () => router.push('/vistara');
 
@@ -1025,74 +1191,56 @@ export default function MedhaHUD() {
           {/* ── Settings panel ───────────────────────────────────────── */}
           <AnimatePresence>
             {settingsOpen && (
-              <motion.div
-                initial={{ opacity: 0, x: 60 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 60 }}
-                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                style={{
-                  position: 'absolute', top: 52, right: 12, zIndex: 20,
-                  width: 220,
-                  background: 'rgba(4,2,12,0.88)',
-                  border: `1px solid ${rgba(r1,g1,b1,0.22)}`,
-                  borderRadius: 14,
-                  backdropFilter: 'blur(18px)',
-                  boxShadow: `0 0 32px ${rgba(r1,g1,b1,0.10)}`,
-                  padding: '14px 0',
-                }}
-              >
-                <p style={{
-                  fontSize: 8.5, letterSpacing: '0.22em', color: rgba(r1,g1,b1,0.5),
-                  textTransform: 'uppercase', fontFamily: 'var(--font-vyan)',
-                  padding: '0 16px 10px', borderBottom: `1px solid ${rgba(r1,g1,b1,0.10)}`,
-                  marginBottom: 6,
-                }}>Settings</p>
-                {[
-                  {
-                    label: 'Clear Conversation',
-                    icon: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6',
-                    action: () => {
-                      setMessages([]);
-                      setGsapQueryText('');
-                      setGsapResponseText('');
-                      setSettingsOpen(false);
-                    },
-                  },
-                  {
-                    label: 'Reset Session',
-                    icon: 'M1 4v6h6M23 20v-6h-6M20.49 9A9 9 0 0 0 5.64 5.64L1 10M23 14l-4.64 4.36A9 9 0 0 1 3.51 15',
-                    action: () => {
-                      clearLocalConsent();
-                      setGuestMode(false);
-                      setGatePhase('consent');
-                      setMessages([]);
-                      setSettingsOpen(false);
-                    },
-                  },
-                ].map(item => (
-                  <button
-                    key={item.label}
-                    onClick={item.action}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: 10,
-                      width: '100%', background: 'transparent',
-                      border: 'none', padding: '9px 16px', cursor: 'pointer',
-                      color: 'rgba(255,255,255,0.60)', fontSize: 12,
-                      fontFamily: 'var(--font-vyan)', letterSpacing: '0.04em',
-                      textAlign: 'left', transition: 'color 0.15s',
-                    }}
-                    onMouseEnter={e => (e.currentTarget.style.color = `rgb(${r1},${g1},${b1})`)}
-                    onMouseLeave={e => (e.currentTarget.style.color = 'rgba(255,255,255,0.60)')}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                      <path d={item.icon}/>
-                    </svg>
-                    {item.label}
-                  </button>
-                ))}
-              </motion.div>
+              <MedhaSettingsPanel
+                key="medha-settings"
+                rgb={[r1, g1, b1]}
+                settings={settings}
+                onChange={updateSettings}
+                guest={guestMode}
+                incognito={incognito}
+                onIncognito={onIncognito}
+                useMemory={useMemory}
+                onUseMemory={setUseMemory}
+                memory={memory}
+                onMemoryRefresh={() => setMemory(loadMemory())}
+                chatId={chatId}
+                onOpenChat={onOpenChat}
+                onNewChat={() => onNewChat(true)}
+                onClearConversation={onClearConversation}
+                onManageConsent={onManageConsent}
+                onDeleteAll={onDeleteAll}
+                onClose={() => setSettingsOpen(false)}
+                voiceSupported={voiceSupported}
+              />
             )}
           </AnimatePresence>
+
+          {/* ── Toast ─────────────────────────────────────────────────── */}
+          <AnimatePresence>
+            {toast && (
+              <motion.div
+                key={toast}
+                initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                style={{
+                  position: 'fixed', top: 58, left: '50%', transform: 'translateX(-50%)', zIndex: 90,
+                  padding: '6px 14px', borderRadius: 16, pointerEvents: 'none',
+                  background: 'rgba(4,2,12,0.88)', border: `1px solid ${rgba(r1,g1,b1,0.35)}`,
+                  color: rgba(r1,g1,b1,0.95), fontSize: 10, letterSpacing: '0.14em',
+                  textTransform: 'uppercase', fontFamily: 'var(--font-vyan)', whiteSpace: 'nowrap',
+                }}
+              >{toast}</motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* ── Incognito banner ─────────────────────────────────────── */}
+          {incognito && !guestMode && (
+            <div style={{
+              position: 'absolute', top: 46, left: 0, right: 0, zIndex: 9, textAlign: 'center',
+              padding: '5px 16px', background: 'rgba(160,120,255,0.07)', borderBottom: '1px solid rgba(160,120,255,0.12)',
+              fontSize: 9, letterSpacing: '0.22em', color: 'rgba(190,160,255,0.65)',
+              fontFamily: 'var(--font-vyan)', textTransform: 'uppercase',
+            }}>INCOGNITO · NOT SAVED</div>
+          )}
 
           {/* ── Guest mode banner ────────────────────────────────────── */}
           {guestMode && (
@@ -1162,7 +1310,7 @@ export default function MedhaHUD() {
                 textAlign: 'center',
                 mixBlendMode: 'screen',
                 color: 'rgba(255,235,195,0.95)',
-                fontSize: 12.5,
+                fontSize: ({ sm: 11.5, md: 12.5, lg: 13.5 } as const)[settings.textSize],
                 lineHeight: 1.72,
                 letterSpacing: '0.022em',
                 fontFamily: 'var(--font-vyan)',
@@ -1226,7 +1374,12 @@ export default function MedhaHUD() {
           </div>
 
           {/* ── Input bar ────────────────────────────────────────────── */}
-          <InputBar value={input} onChange={setInput} onSubmit={submit} disabled={phase !== 'idle'} modeKey={mode} onModeChange={switchMode} quotaLeft={quotaLeft} />
+          <InputBar
+            value={input} onChange={setInput} onSubmit={submit} disabled={phase !== 'idle'}
+            modeKey={mode} onModeChange={switchMode} quotaLeft={quotaLeft}
+            suggestions={settings.suggestions && phase === 'idle' && !input.trim() ? SUGGESTIONS[mode] : undefined}
+            onPickSuggestion={setInput}
+          />
 
         </div>
       )}

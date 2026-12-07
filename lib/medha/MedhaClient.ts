@@ -9,6 +9,12 @@ export type ChatMessage = {
   content: string;
 };
 
+export type ChatOptions = {
+  extraSystem?: string;   // personalization appended after the faculty prompt
+  maxTokens?: number;
+  temperature?: number;
+};
+
 export type StreamCallbacks = {
   onChunk: (text: string) => void;
   onDone: (full: string) => void;
@@ -57,10 +63,16 @@ function isPollinationsError(text: string): boolean {
   return false;
 }
 
+function systemFor(mode: CognitiveMode, opts?: ChatOptions): string {
+  const base = trim(mode.systemPrompt, MAX_SYSTEM_CHARS);
+  return opts?.extraSystem ? `${base}\n\n${opts.extraSystem}` : base;
+}
+
 async function fetchMedhaApi(
   mode: CognitiveMode,
   history: ChatMessage[],
   signal?: AbortSignal,
+  opts?: ChatOptions,
 ): Promise<string> {
   // Call our /api/medha proxy (Emergent LLM \u2192 Pollinations fallback).
   const res = await fetch('/api/medha', {
@@ -68,8 +80,9 @@ async function fetchMedhaApi(
     headers: { 'Content-Type': 'application/json' },
     signal,
     body: JSON.stringify({
-      system: trim(mode.systemPrompt, MAX_SYSTEM_CHARS),
+      system: systemFor(mode, opts),
       history,
+      options: { maxTokens: opts?.maxTokens, temperature: opts?.temperature },
     }),
   });
   const data = await res.json().catch(() => ({}));
@@ -81,10 +94,11 @@ async function fetchPollinations(
   mode: CognitiveMode,
   history: ChatMessage[],
   signal?: AbortSignal,
+  opts?: ChatOptions,
 ): Promise<string> {
   // POST to Pollinations' OpenAI-compatible endpoint — full history, no URL limits
   const messages = [
-    { role: 'system', content: trim(mode.systemPrompt, MAX_SYSTEM_CHARS) },
+    { role: 'system', content: systemFor(mode, opts) },
     ...history.filter(m => m.role !== 'system'),
   ];
 
@@ -95,8 +109,8 @@ async function fetchPollinations(
     body: JSON.stringify({
       model: 'openai',
       messages,
-      max_tokens: 700,
-      temperature: 0.85,
+      max_tokens: opts?.maxTokens ?? 700,
+      temperature: opts?.temperature ?? 0.85,
       seed: Math.floor(Math.random() * 1e9),
     }),
   });
@@ -115,18 +129,19 @@ export async function chatComplete(
   mode: CognitiveMode,
   history: ChatMessage[],
   signal?: AbortSignal,
+  opts?: ChatOptions,
 ): Promise<string> {
   // Primary path \u2014 our server proxy that uses Emergent universal LLM key.
   try {
-    return await fetchMedhaApi(mode, history, signal);
+    return await fetchMedhaApi(mode, history, signal, opts);
   } catch (_) {
     // Fallback to direct Pollinations (slow / occasionally errors).
     try {
-      return await fetchPollinations(mode, history, signal);
+      return await fetchPollinations(mode, history, signal, opts);
     } catch (__) {
       await new Promise(r => setTimeout(r, 1800));
       if (signal?.aborted) throw new Error('aborted');
-      return await fetchPollinations(mode, history, signal);
+      return await fetchPollinations(mode, history, signal, opts);
     }
   }
 }
@@ -140,9 +155,10 @@ export async function chatStream(
   history: ChatMessage[],
   cb: StreamCallbacks,
   signal?: AbortSignal,
+  opts?: ChatOptions,
 ): Promise<void> {
   try {
-    const full = await chatComplete(mode, history, signal);
+    const full = await chatComplete(mode, history, signal, opts);
     if (!full || full.length === 0) {
       cb.onError(new Error('Cognition returned no signal — try again in a moment.'));
       return;
