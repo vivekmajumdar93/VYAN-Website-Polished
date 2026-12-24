@@ -1,6 +1,6 @@
 // Lightweight quota tracking for unauthenticated VYAN visitors.
 // Backend-ready: API endpoints `/api/quota/check` and `/api/register` are
-// stubbed below — swap the in-memory map for a Mongo collection when ready.
+// stubbed below — swap the browser-side count for a server-side Firestore counter when ready.
 
 export type QuotaScope = 'medha' | 'sankalpa' | 'product';
 

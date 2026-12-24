@@ -1,27 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { MongoClient, type Db } from 'mongodb';
+import { getDb, emailDocId } from '@/lib/firebase/admin';
+
+export const runtime = 'nodejs';
 
 // ============================================================
 // /api/register — anonymous-to-known visitor registration.
 // Unlocks unlimited Medhā conversations + product depth.
 // Backend wiring points:
-//   • Mongo collection: `vyan_users`
+//   • Firestore collection: `vyan_users` (one document per email)
 //   • SMTP / OTP verification: stub at `sendVerifyEmail()`
 //   • Pluggable into any auth provider (Clerk, Auth0, Supabase) by
 //     swapping the storage layer — the route signature is stable.
 // ============================================================
-
-const MONGO_URL = process.env.MONGO_URL || '';
-const DB_NAME = process.env.DB_NAME || 'vyan';
-let cachedClient: MongoClient | null = null;
-async function getDb(): Promise<Db | null> {
-  if (!MONGO_URL) return null;
-  if (!cachedClient) {
-    cachedClient = new MongoClient(MONGO_URL);
-    await cachedClient.connect();
-  }
-  return cachedClient.db(DB_NAME);
-}
 
 function sanitize(s: unknown, maxLen = 240): string {
   if (typeof s !== 'string') return '';
@@ -45,16 +35,20 @@ export async function POST(req: NextRequest) {
     const db = await getDb();
     const verifyToken = Math.random().toString(36).slice(2, 10).toUpperCase();
     if (db) {
-      await db.collection('vyan_users').updateOne(
-        { email },
+      const ref = db.collection('vyan_users').doc(emailDocId(email));
+      const existing = await ref.get();
+      await ref.set(
         {
-          $setOnInsert: { email, createdAt: Date.now() },
-          $set: { name: name || undefined, lastIntent: intent || undefined, verifyToken },
+          email: email.toLowerCase(),
+          ...(existing.exists ? {} : { createdAt: Date.now() }),
+          name: name || undefined,
+          lastIntent: intent || undefined,
+          verifyToken,
         },
-        { upsert: true },
+        { merge: true },
       );
     } else {
-      console.warn('[register] MONGO_URL not configured — registration accepted but NOT persisted.');
+      console.warn('[register] Firebase not configured — registration accepted but NOT persisted.');
     }
     await sendVerifyEmail(email, verifyToken);
 

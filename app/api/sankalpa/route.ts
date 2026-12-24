@@ -1,25 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { MongoClient, type Db } from 'mongodb';
+import { getDb } from '@/lib/firebase/admin';
+
+export const runtime = 'nodejs';
 
 // ============================================================
 // /api/sankalpa
-// Stores product-request submissions in MongoDB.
+// Stores product-request submissions in Firestore (collection
+// `sankalpa_submissions`, one document per submission id).
 // SMTP / 3rd-party CRM linking is documented inline — wiring point is at
 // the `sendNotificationEmail()` call below. Drop in your SMTP creds or
 // connect to Resend / SendGrid / SES and the route stays the same.
 // ============================================================
-
-const MONGO_URL = process.env.MONGO_URL || '';
-const DB_NAME = process.env.DB_NAME || 'vyan';
-let cachedClient: MongoClient | null = null;
-async function getDb(): Promise<Db | null> {
-  if (!MONGO_URL) return null;
-  if (!cachedClient) {
-    cachedClient = new MongoClient(MONGO_URL);
-    await cachedClient.connect();
-  }
-  return cachedClient.db(DB_NAME);
-}
 
 export type SankalpaSubmission = {
   id: string;
@@ -100,9 +91,9 @@ export async function POST(req: NextRequest) {
 
     const db = await getDb();
     if (db) {
-      await db.collection('sankalpa_submissions').insertOne(sub);
+      await db.collection('sankalpa_submissions').doc(sub.id).set(sub);
     } else {
-      console.warn('[sankalpa] MONGO_URL not configured — submission accepted but NOT persisted.');
+      console.warn('[sankalpa] Firebase not configured — submission accepted but NOT persisted.');
     }
     await sendNotificationEmail(sub);
 

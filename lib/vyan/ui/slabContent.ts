@@ -168,7 +168,7 @@ export const SLAB_SANDHI_HTML = /* html */ `
 `;
 
 // Saṅkalpa — Intention orb. A REAL functional product-request form
-// wired to /api/sankalpa (Mongo + SMTP linking-ready).
+// wired to /api/sankalpa (Firestore + SMTP linking-ready).
 export const SLAB_SANKALPA_HTML = /* html */ `
 <div class="vy-slab vy-slab--sankalpa">
   <p class="vy-p">

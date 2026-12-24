@@ -1,23 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { MongoClient, type Db } from 'mongodb';
+import { getDb, emailDocId } from '@/lib/firebase/admin';
+
+export const runtime = 'nodejs';
 
 // ============================================================
 // /api/consent — Medhā chat-storage consent.
 // Dedupes by email so the user is asked ONLY ONCE per identity,
-// regardless of which device they visit on.
+// regardless of which device they visit on. Stored in Firestore
+// (collection `medha_consent`, one document per email).
 // ============================================================
-
-const MONGO_URL = process.env.MONGO_URL || '';
-const DB_NAME = process.env.DB_NAME || 'vyan';
-let cachedClient: MongoClient | null = null;
-async function getDb(): Promise<Db | null> {
-  if (!MONGO_URL) return null;
-  if (!cachedClient) {
-    cachedClient = new MongoClient(MONGO_URL);
-    await cachedClient.connect();
-  }
-  return cachedClient.db(DB_NAME);
-}
 
 function sanitize(s: unknown, max = 240): string {
   if (typeof s !== 'string') return '';
@@ -33,8 +24,8 @@ export async function GET(req: NextRequest) {
   try {
     const db = await getDb();
     if (!db) return NextResponse.json({ ok: true, exists: false, mocked: true });
-    const found = await db.collection('medha_consent').findOne({ email });
-    return NextResponse.json({ ok: true, exists: !!found, consentedAt: found?.consentedAt ?? null });
+    const snap = await db.collection('medha_consent').doc(emailDocId(email)).get();
+    return NextResponse.json({ ok: true, exists: snap.exists, consentedAt: snap.data()?.consentedAt ?? null });
   } catch (e: any) {
     return NextResponse.json({ ok: false, exists: false, error: e?.message || 'lookup failed' }, { status: 500 });
   }
@@ -61,18 +52,15 @@ export async function POST(req: NextRequest) {
       // MOCK MODE — no DB configured. We still return success so the UI flow works.
       return NextResponse.json({ ok: true, id: newId(), persisted: false, mocked: true });
     }
-    const existing = await db.collection('medha_consent').findOne({ email });
-    if (existing) {
-      await db.collection('medha_consent').updateOne(
-        { email },
-        { $set: { name, phone, purpose, lastSeenAt: now, ua, ip } }
-      );
-      return NextResponse.json({ ok: true, id: existing.id, persisted: true, deduped: true, consentedAt: existing.consentedAt });
+    const ref = db.collection('medha_consent').doc(emailDocId(email));
+    const existing = await ref.get();
+    if (existing.exists) {
+      await ref.update({ name, phone, purpose, lastSeenAt: now, ua, ip });
+      const prior = existing.data() ?? {};
+      return NextResponse.json({ ok: true, id: prior.id, persisted: true, deduped: true, consentedAt: prior.consentedAt });
     }
     const id = newId();
-    await db.collection('medha_consent').insertOne({
-      id, name, email, phone, purpose, consentedAt: now, lastSeenAt: now, ua, ip,
-    });
+    await ref.set({ id, name, email, phone, purpose, consentedAt: now, lastSeenAt: now, ua, ip });
     return NextResponse.json({ ok: true, id, persisted: true, deduped: false, consentedAt: now });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: e?.message || 'consent save failed' }, { status: 500 });
