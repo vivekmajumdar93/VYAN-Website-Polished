@@ -13,9 +13,25 @@ export interface VersionEntry {
   pages: string[]      // which pages / systems were touched
 }
 
-export const CURRENT_VERSION = '9.6'
+export const CURRENT_VERSION = '9.7'
 
 export const SITE_VERSIONS: VersionEntry[] = [
+  {
+    version: '9.7',
+    date: '2026-12-24',
+    title: 'Backend — Firebase replaces MongoDB',
+    summary: 'Consent records, registrations and Saṅkalpa product requests are now stored in Firebase Firestore (free Spark plan) instead of MongoDB.',
+    changes: [
+      'Change: /api/consent, /api/register and /api/sankalpa now write to Firestore collections medha_consent, vyan_users and sankalpa_submissions',
+      'Change: one record per email — documents are keyed by a hash of the lower-cased address, so mixed-case repeat submissions update one record',
+      'Feature: shared server-side helper lib/firebase/admin.ts; routes still accept requests without storing when Firebase is not configured',
+      'Change: removed the mongodb dependency; added firebase-admin',
+      'Docs: added .env.example listing every environment variable (FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY and others)',
+      'Verified against the local Firestore emulator: dedupe, merge-on-update and validation all behave as before',
+    ],
+    gitHash: 'c58847f',
+    pages: ['/api/consent', '/api/register', '/api/sankalpa'],
+  },
   {
     version: '9.6',
     date: '2026-12-07',
