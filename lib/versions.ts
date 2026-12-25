@@ -13,9 +13,25 @@ export interface VersionEntry {
   pages: string[]      // which pages / systems were touched
 }
 
-export const CURRENT_VERSION = '9.8.2'
+export const CURRENT_VERSION = '9.9'
 
 export const SITE_VERSIONS: VersionEntry[] = [
+  {
+    version: '9.9',
+    date: '2026-12-26',
+    title: 'Contact — Write to VYAN',
+    summary: 'The footer Contact panel now holds a working form that emails the admin inbox, with subjects presented like the Saṅkalpa form.',
+    changes: [
+      'Feature: Contact form (name, email, optional phone, subject, message) in the footer Contact panel',
+      'Feature: subjects are radio choices with one-line descriptions — General enquiry, Product demo or request, Technical support, Partnership or collaboration, Media and press, Careers, Data or privacy request, Other (visitor types their own)',
+      'Feature: /api/contact emails the admin inbox with the visitor\'s address as sender name and Reply-To, the chosen subject as the subject line, and a copy saved in Firestore (contact_messages)',
+      'Security: honeypot field, per-IP throttle (5 per hour, shared helper lib/security/throttle.ts), HTML-escaped body, single-line subjects, display names validated',
+      'Change: footer panels now scroll by touch on mobile',
+      'Verified in a browser and against a local SMTP sink: presets, Other, validation errors, bot trap, throttle and the unconfigured case',
+    ],
+    gitHash: '9b1f5e6',
+    pages: ['Footer — Contact', '/api/contact', '/api/sankalpa'],
+  },
   {
     version: '9.8.2',
     date: '2026-12-25',
