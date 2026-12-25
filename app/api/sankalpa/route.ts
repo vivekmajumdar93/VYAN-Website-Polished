@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/firebase/admin';
-import { sendMail, mailConfigured, fromAddress, esc } from '@/lib/email/mailer';
+import { sendMail, mailConfigured, esc } from '@/lib/email/mailer';
 
 export const runtime = 'nodejs';
 
@@ -62,7 +62,10 @@ async function sendNotificationEmail(sub: SankalpaSubmission): Promise<void> {
     console.warn('[sankalpa] SMTP not configured — no notification emails sent.');
     return;
   }
-  const admin = process.env.ADMIN_EMAIL || fromAddress();
+  // Lead alerts go to ADMIN_EMAIL (else the login mailbox). Customers see mail from
+  // SMTP_FROM, but their replies go to REPLY_TO_EMAIL (else the same admin inbox).
+  const admin = process.env.ADMIN_EMAIL || process.env.SMTP_USER || '';
+  const replyTo = process.env.REPLY_TO_EMAIL || admin;
   const rows: [string, string][] = [
     ['Type', sub.type], ['Name', sub.name], ['Email', sub.email],
     ['Company', sub.company || '—'], ['Role', sub.role || '—'], ['Phone', sub.phone || '—'],
@@ -88,7 +91,7 @@ async function sendNotificationEmail(sub: SankalpaSubmission): Promise<void> {
 
   const send = Promise.allSettled([
     admin ? sendMail({ to: admin, subject: `Saṅkalpa — ${sub.name} (${sub.type})`, text: adminText, html: adminHtml, replyTo: sub.email }) : Promise.resolve(false),
-    sendMail({ to: sub.email, subject: 'Your Saṅkalpa has reached VYAN', text: custText, html: custHtml, replyTo: admin || undefined }),
+    sendMail({ to: sub.email, subject: 'Your Saṅkalpa has reached VYAN', text: custText, html: custHtml, replyTo: replyTo || undefined }),
   ]);
   // Stay inside the host's function time limit even if the mail server is slow.
   await Promise.race([send, new Promise(r => setTimeout(r, 9000))]);
