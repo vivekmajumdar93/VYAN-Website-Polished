@@ -13,9 +13,24 @@ export interface VersionEntry {
   pages: string[]      // which pages / systems were touched
 }
 
-export const CURRENT_VERSION = '9.8.1'
+export const CURRENT_VERSION = '9.8.2'
 
 export const SITE_VERSIONS: VersionEntry[] = [
+  {
+    version: '9.8.2',
+    date: '2026-12-25',
+    title: 'Saṅkalpa — Customer Email in Alerts',
+    summary: 'Lead alerts now show the customer\'s email address in the subject and sender name, so it is visible from the inbox list.',
+    changes: [
+      'Change: alert subject is "Saṅkalpa — Name <email> (type)"',
+      'Change: alert sender display name is "<Name> via VYAN"; the address stays reply-not@vyanlabs.com',
+      'Change: Email is the first line of the alert body',
+      'Security: sender display names are stripped of quotes, angle brackets, @, commas and newlines so a visitor cannot fake an address',
+      'Verified against a local SMTP sink, including a spoofing attempt in the name field',
+    ],
+    gitHash: 'c64e801',
+    pages: ['/api/sankalpa'],
+  },
   {
     version: '9.8.1',
     date: '2026-12-25',
