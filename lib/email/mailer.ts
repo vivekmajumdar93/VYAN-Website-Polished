@@ -43,14 +43,19 @@ export function esc(s: unknown): string {
 
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
 
+// Display names come from visitors: strip anything that could fake an address.
+const cleanName = (s: string) => s.replace(/[\r\n"<>@,;:]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+
 export async function sendMail(opts: {
-  to: string; subject: string; text: string; html?: string; replyTo?: string;
+  to: string; subject: string; text: string; html?: string; replyTo?: string; fromName?: string;
 }): Promise<boolean> {
   const t = getTransporter();
   if (!t) return false;
   try {
     await t.sendMail({
-      from: fromAddress(),
+      from: opts.fromName && cleanName(opts.fromName)
+        ? { name: cleanName(opts.fromName), address: fromAddress() }
+        : fromAddress(),
       to: opts.to,
       subject: oneLine(opts.subject),
       text: opts.text,

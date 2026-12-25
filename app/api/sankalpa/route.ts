@@ -67,7 +67,7 @@ async function sendNotificationEmail(sub: SankalpaSubmission): Promise<void> {
   const admin = process.env.ADMIN_EMAIL || process.env.SMTP_USER || '';
   const replyTo = process.env.REPLY_TO_EMAIL || admin;
   const rows: [string, string][] = [
-    ['Type', sub.type], ['Name', sub.name], ['Email', sub.email],
+    ['Email', sub.email], ['Name', sub.name], ['Type', sub.type],
     ['Company', sub.company || '—'], ['Role', sub.role || '—'], ['Phone', sub.phone || '—'],
     ['Wants', INTENT_LABEL[sub.productIntent]],
     ['Products of interest', (sub.productsOfInterest || []).join(', ') || '—'],
@@ -90,7 +90,7 @@ async function sendNotificationEmail(sub: SankalpaSubmission): Promise<void> {
     `<p style="color:#666">Reference: ${esc(sub.id)}<br>You can reply to this email to add details.</p><p>— VYAN Technologies</p></div>`;
 
   const send = Promise.allSettled([
-    admin ? sendMail({ to: admin, subject: `Saṅkalpa — ${sub.name} (${sub.type})`, text: adminText, html: adminHtml, replyTo: sub.email }) : Promise.resolve(false),
+    admin ? sendMail({ to: admin, fromName: `${sub.name} via VYAN`, subject: `Saṅkalpa — ${sub.name} <${sub.email}> (${sub.type})`, text: adminText, html: adminHtml, replyTo: sub.email }) : Promise.resolve(false),
     sendMail({ to: sub.email, subject: 'Your Saṅkalpa has reached VYAN', text: custText, html: custHtml, replyTo: replyTo || undefined }),
   ]);
   // Stay inside the host's function time limit even if the mail server is slow.
