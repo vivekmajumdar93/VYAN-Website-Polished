@@ -254,3 +254,66 @@
   .nf-rights { font-size: 8.5px; letter-spacing: 0.26em; }
   .nf-panel { width: calc(100vw - 24px); height: 80vh; }
 }
+
+/* ---------- Contact form (footer → Contact) ---------- */
+.cf { display: flex; flex-direction: column; gap: 14px; }
+.cf-lead { margin: 0 0 2px; font-size: 13.5px; line-height: 1.6; color: rgba(244, 235, 255, 0.7); }
+.cf-field { display: flex; flex-direction: column; gap: 6px; }
+.cf-field > span {
+  font: 500 10px/1 var(--font-vyan);
+  letter-spacing: 0.3em; text-transform: uppercase;
+  color: rgba(212, 168, 255, 0.75);
+}
+.cf-field > span em { font-style: normal; opacity: 0.6; letter-spacing: 0.12em; }
+.cf-field input, .cf-field select, .cf-field textarea {
+  width: 100%; box-sizing: border-box;
+  background: rgba(10, 6, 22, 0.7);
+  border: 1px solid rgba(212, 168, 255, 0.22);
+  border-radius: 10px; padding: 10px 12px;
+  color: rgba(244, 235, 255, 0.95);
+  font: 400 14px/1.5 var(--font-vyan);
+  outline: none; transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.cf-field textarea { resize: vertical; min-height: 120px; }
+.cf-field select option { background: #0b0716; color: #f4ebff; }
+.cf-field input:focus, .cf-field select:focus, .cf-field textarea:focus {
+  border-color: rgba(212, 168, 255, 0.7);
+  box-shadow: 0 0 0 3px rgba(150, 100, 255, 0.18);
+}
+.cf-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.cf-error { margin: 0; font-size: 13px; color: #ff8aa2; }
+.cf-send {
+  align-self: flex-start; cursor: pointer;
+  padding: 11px 26px; border-radius: 999px;
+  border: 1px solid rgba(212, 168, 255, 0.5);
+  background: linear-gradient(135deg, rgba(120, 70, 220, 0.55), rgba(190, 80, 150, 0.45));
+  color: #fff; font: 500 11px/1 var(--font-vyan);
+  letter-spacing: 0.3em; text-transform: uppercase;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+.cf-send:hover:not(:disabled) { transform: translateY(-1px); }
+.cf-send:disabled { opacity: 0.55; cursor: default; }
+.cf-done { text-align: center; padding: 40px 10px; }
+.cf-done h3 { margin: 0 0 10px; font: 500 18px/1 var(--font-vyan); letter-spacing: 0.2em; text-transform: uppercase; color: #fff; }
+.cf-done p { margin: 0; color: rgba(244, 235, 255, 0.75); line-height: 1.7; }
+.cf-done strong { color: #ff8aa2; font-weight: 500; }
+
+.cf-fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cf-fieldset legend {
+  padding: 0; margin-bottom: 8px;
+  font: 500 10px/1 var(--font-vyan);
+  letter-spacing: 0.3em; text-transform: uppercase;
+  color: rgba(212, 168, 255, 0.75);
+}
+.cf-radio {
+  display: flex; align-items: flex-start; gap: 10px; cursor: pointer;
+  padding: 10px 12px; border-radius: 10px;
+  border: 1px solid rgba(212, 168, 255, 0.16);
+  background: rgba(10, 6, 22, 0.5);
+  font-size: 13px; line-height: 1.5; color: rgba(244, 235, 255, 0.72);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.cf-radio input { margin-top: 3px; accent-color: #c28bff; flex-shrink: 0; }
+.cf-radio strong { color: #fff; font-weight: 500; }
+.cf-radio:hover { border-color: rgba(212, 168, 255, 0.4); }
+.cf-radio.is-on { border-color: rgba(212, 168, 255, 0.75); background: rgba(80, 40, 150, 0.28); }

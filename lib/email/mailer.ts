@@ -44,7 +44,12 @@ export function esc(s: unknown): string {
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
 
 // Display names come from visitors: strip anything that could fake an address.
-const cleanName = (s: string) => s.replace(/[\r\n"<>@,;:]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+const PLAIN_EMAIL = /^[^\s@"<>,;:]+@[^\s@"<>,;:]+\.[^\s@"<>,;:]+$/;
+const cleanName = (s: string) => {
+  const t = s.trim();
+  if (t.length <= 254 && PLAIN_EMAIL.test(t)) return t; // a validated address, shown as-is
+  return t.replace(/[\r\n"<>@,;:]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+};
 
 export async function sendMail(opts: {
   to: string; subject: string; text: string; html?: string; replyTo?: string; fromName?: string;

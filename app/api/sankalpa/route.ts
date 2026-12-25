@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/firebase/admin';
 import { sendMail, mailConfigured, esc } from '@/lib/email/mailer';
+import { tooMany, clientIp } from '@/lib/security/throttle';
 
 export const runtime = 'nodejs';
 
@@ -36,19 +37,6 @@ export type SankalpaSubmission = {
 };
 
 function newId(): string { return `sk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`; }
-
-// Best-effort per-instance throttle so the form can't be used to flood the
-// database or to send confirmation emails to other people's addresses.
-const hits = new Map<string, number[]>();
-function tooMany(ip: string, max = 5, windowMs = 60 * 60 * 1000): boolean {
-  const now = Date.now();
-  const recent = (hits.get(ip) || []).filter(t => now - t < windowMs);
-  if (recent.length >= max) { hits.set(ip, recent); return true; }
-  recent.push(now);
-  hits.set(ip, recent);
-  if (hits.size > 5000) hits.clear();
-  return false;
-}
 
 const INTENT_LABEL: Record<SankalpaSubmission['productIntent'], string> = {
   existing_as_is: 'An existing VYAN product, as is',
@@ -105,8 +93,7 @@ function looksLikeEmail(s: string): boolean { return /^[^\s@]+@[^\s@]+\.[^\s@]+$
 
 export async function POST(req: NextRequest) {
   try {
-    const ip = (req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown').split(',')[0].trim();
-    if (tooMany(ip)) {
+    if (tooMany(`sankalpa:${clientIp(req.headers)}`)) {
       return NextResponse.json({ ok: false, error: 'Too many requests — please try again in a little while.' }, { status: 429 });
     }
     const body = await req.json().catch(() => ({}));

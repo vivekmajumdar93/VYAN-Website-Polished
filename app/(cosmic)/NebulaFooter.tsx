@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
+import ContactForm from './ContactForm';
 import './NebulaFooter.css';
 
 // Nebula footer — always present on all cosmic pages, invisible at rest.
@@ -77,10 +78,24 @@ export default function NebulaFooter() {
               <h2>{slabContent.label}</h2>
               <button type="button" className="nf-panel__x" onClick={() => setOpenSlab(null)} aria-label="close">✕</button>
             </header>
-            <div className="nf-panel__body">
-              <p className="nf-panel__placeholder">
-                Content for <em>{slabContent.label}</em> awaits manifestation. VYAN will inscribe it here shortly.
-              </p>
+            {/* touch-action:none is global, so the panel scrolls by hand on touch devices */}
+            <div
+              className="nf-panel__body"
+              onTouchStart={(e) => { (e.currentTarget as any)._y = e.touches[0].clientY; }}
+              onTouchMove={(e) => {
+                const el = e.currentTarget as HTMLDivElement;
+                const dy = (el as any)._y - e.touches[0].clientY;
+                (el as any)._y = e.touches[0].clientY;
+                el.scrollTop += dy;
+              }}
+            >
+              {slabContent.key === 'contact' ? (
+                <ContactForm />
+              ) : (
+                <p className="nf-panel__placeholder">
+                  Content for <em>{slabContent.label}</em> awaits manifestation. VYAN will inscribe it here shortly.
+                </p>
+              )}
             </div>
           </div>
         </div>
