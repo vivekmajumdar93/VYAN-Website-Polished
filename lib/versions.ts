@@ -13,9 +13,25 @@ export interface VersionEntry {
   pages: string[]      // which pages / systems were touched
 }
 
-export const CURRENT_VERSION = '9.7'
+export const CURRENT_VERSION = '9.8'
 
 export const SITE_VERSIONS: VersionEntry[] = [
+  {
+    version: '9.8',
+    date: '2026-12-25',
+    title: 'Saṅkalpa — Lead Alert Emails',
+    summary: 'Product requests now email the VYAN team and send the customer a confirmation, using the Zoho Mail mailbox from the existing subscription.',
+    changes: [
+      'Feature: each Saṅkalpa submission sends an alert to ADMIN_EMAIL (reply-to is the customer) and a receipt to the customer',
+      'Feature: lib/email/mailer.ts — Zoho SMTP sender (smtppro.zoho.in:465 by default); returns false instead of throwing, so a mail problem never loses a submission',
+      'Security: customer-supplied text is HTML-escaped in emails and subjects are forced to one line',
+      'Security: best-effort per-IP throttle on /api/sankalpa — 5 submissions per hour, then HTTP 429',
+      'Docs: .env.example documents the Zoho settings (host, port, mailbox, app password, optional From alias)',
+      'Verified against a local SMTP sink: two emails per request, no header injection, throttle engages on the 6th request',
+    ],
+    gitHash: 'c2ff18a',
+    pages: ['/api/sankalpa'],
+  },
   {
     version: '9.7',
     date: '2026-12-24',
