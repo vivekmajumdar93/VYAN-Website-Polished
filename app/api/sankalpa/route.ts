@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/firebase/admin';
+import { sendMail, mailConfigured, fromAddress, esc } from '@/lib/email/mailer';
 
 export const runtime = 'nodejs';
 
@@ -36,16 +37,61 @@ export type SankalpaSubmission = {
 
 function newId(): string { return `sk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`; }
 
-// Notification hook — plug your SMTP/Resend/SendGrid client here.
-async function sendNotificationEmail(_sub: SankalpaSubmission): Promise<void> {
-  // Example wiring (pseudo):
-  // await resend.emails.send({
-  //   from: 'sankalpa@vyanlabs.com',
-  //   to: [process.env.ADMIN_EMAIL!, _sub.email],
-  //   subject: `Saṅkalpa received — ${_sub.name}`,
-  //   html: renderSankalpaEmail(_sub),
-  // });
-  return;
+// Best-effort per-instance throttle so the form can't be used to flood the
+// database or to send confirmation emails to other people's addresses.
+const hits = new Map<string, number[]>();
+function tooMany(ip: string, max = 5, windowMs = 60 * 60 * 1000): boolean {
+  const now = Date.now();
+  const recent = (hits.get(ip) || []).filter(t => now - t < windowMs);
+  if (recent.length >= max) { hits.set(ip, recent); return true; }
+  recent.push(now);
+  hits.set(ip, recent);
+  if (hits.size > 5000) hits.clear();
+  return false;
+}
+
+const INTENT_LABEL: Record<SankalpaSubmission['productIntent'], string> = {
+  existing_as_is: 'An existing VYAN product, as is',
+  modify_combination: 'A modified or combined set of VYAN products',
+  fresh_other: 'Something new',
+};
+
+// Alerts the VYAN team and confirms receipt to the customer. Never throws.
+async function sendNotificationEmail(sub: SankalpaSubmission): Promise<void> {
+  if (!mailConfigured()) {
+    console.warn('[sankalpa] SMTP not configured — no notification emails sent.');
+    return;
+  }
+  const admin = process.env.ADMIN_EMAIL || fromAddress();
+  const rows: [string, string][] = [
+    ['Type', sub.type], ['Name', sub.name], ['Email', sub.email],
+    ['Company', sub.company || '—'], ['Role', sub.role || '—'], ['Phone', sub.phone || '—'],
+    ['Wants', INTENT_LABEL[sub.productIntent]],
+    ['Products of interest', (sub.productsOfInterest || []).join(', ') || '—'],
+    ['Timeline', sub.desiredTimeline || '—'], ['Heard about us via', sub.hearAboutUs || '—'],
+    ['Reference', sub.id],
+  ];
+  const adminText = rows.map(([k, v]) => `${k}: ${v}`).join('\n') + `\n\nUsage requirements:\n${sub.usageRequirements}`;
+  const adminHtml =
+    '<table cellpadding="6" style="font-family:sans-serif;font-size:14px">' +
+    rows.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join('') +
+    `</table><p style="font-family:sans-serif;font-size:14px"><b>Usage requirements</b><br>${esc(sub.usageRequirements).replace(/\n/g, '<br>')}</p>`;
+
+  const first = sub.name.split(' ')[0] || 'there';
+  const custText =
+    `Hello ${first},\n\nYour Saṅkalpa has reached VYAN. We will review your intent and reply with a delivery commitment.\n\n` +
+    `Reference: ${sub.id}\n\nYou can reply to this email to add details.\n\n— VYAN Technologies`;
+  const custHtml =
+    `<div style="font-family:sans-serif;font-size:14px;line-height:1.6"><p>Hello ${esc(first)},</p>` +
+    `<p>Your Saṅkalpa has reached VYAN. We will review your intent and reply with a delivery commitment.</p>` +
+    `<p style="color:#666">Reference: ${esc(sub.id)}<br>You can reply to this email to add details.</p><p>— VYAN Technologies</p></div>`;
+
+  const send = Promise.allSettled([
+    admin ? sendMail({ to: admin, subject: `Saṅkalpa — ${sub.name} (${sub.type})`, text: adminText, html: adminHtml, replyTo: sub.email }) : Promise.resolve(false),
+    sendMail({ to: sub.email, subject: 'Your Saṅkalpa has reached VYAN', text: custText, html: custHtml, replyTo: admin || undefined }),
+  ]);
+  // Stay inside the host's function time limit even if the mail server is slow.
+  await Promise.race([send, new Promise(r => setTimeout(r, 9000))]);
 }
 
 function sanitize(s: unknown, maxLen = 2000): string {
@@ -56,6 +102,10 @@ function looksLikeEmail(s: string): boolean { return /^[^\s@]+@[^\s@]+\.[^\s@]+$
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = (req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown').split(',')[0].trim();
+    if (tooMany(ip)) {
+      return NextResponse.json({ ok: false, error: 'Too many requests — please try again in a little while.' }, { status: 429 });
+    }
     const body = await req.json().catch(() => ({}));
     const type = (body.type === 'enterprise') ? 'enterprise' : 'individual';
     const name = sanitize(body.name, 120);
