@@ -13,9 +13,23 @@ export interface VersionEntry {
   pages: string[]      // which pages / systems were touched
 }
 
-export const CURRENT_VERSION = '9.8'
+export const CURRENT_VERSION = '9.8.1'
 
 export const SITE_VERSIONS: VersionEntry[] = [
+  {
+    version: '9.8.1',
+    date: '2026-12-25',
+    title: 'Saṅkalpa — Sender and Reply Routing',
+    summary: 'Customer emails come from reply-not@vyanlabs.com; their replies land in admin@vyanlabs.com.',
+    changes: [
+      'Change: customer confirmation Reply-To is now REPLY_TO_EMAIL (falls back to ADMIN_EMAIL), independent of the From address',
+      'Change: lead alerts go to ADMIN_EMAIL (falls back to the SMTP login mailbox, not the From address)',
+      'Docs: .env.example shows the vyanlabs.com configuration (reply-not@ as a Zoho alias of admin@)',
+      'Verified against a local SMTP sink: From reply-not@, customer Reply-To admin@, alert Reply-To the customer',
+    ],
+    gitHash: '35547c6',
+    pages: ['/api/sankalpa'],
+  },
   {
     version: '9.8',
     date: '2026-12-25',
